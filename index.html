@@ -2499,6 +2499,28 @@
   }
   window.regenerarCompras = regenerarCompras;
 
+  // Revisión de solo lectura: detecta proyectos aprobados con datos inconsistentes
+  window.revisarAprobados = function(){
+    const rows = [];
+    cotizaciones.filter(c => c.estado === 'aprobada').forEach(c => {
+      const aprob = c.productosAprobados || [];
+      const sumAprob = aprob.reduce((s,p) => s + (p.valorTotal||0), 0);
+      const probs = [];
+      if(Math.abs(sumAprob - (c.totalAprobado||0)) > 1) probs.push('totalAprobado ≠ suma de productos aprobados');
+      aprob.forEach(pa => {
+        const cur = (c.productos||[]).find(p => (p.nombre||'').trim().toLowerCase() === (pa.nombre||'').trim().toLowerCase());
+        if(cur && Math.abs((cur.valorTotal||0) - (pa.valorTotal||0)) > 1) probs.push(`"${pa.nombre}": aprobado $${Math.round(pa.valorTotal||0)} vs cotización actual $${Math.round(cur.valorTotal||0)}`);
+        const esperadas = (pa.insumos||[]).filter(i => (i.costoUnit||0) > 0 && (i.nombre||'').trim()).length;
+        const reales = compras.filter(x => x.cotizacionId === c.id && x.productoNombre === (pa.nombre||'—')).length;
+        if(esperadas !== reales) probs.push(`"${pa.nombre}": ${esperadas} insumos pero ${reales} compras`);
+      });
+      if(probs.length) rows.push({ cotizacion: c.num, cliente: [c.agencia,c.empresa,c.marca].filter(Boolean).join(' · '), problemas: probs.join(' | ') });
+    });
+    console.table(rows);
+    alert(rows.length ? 'Proyectos con diferencias (' + rows.length + '):\n\n' + rows.map(r => r.cotizacion + ' — ' + r.cliente + '\n   ' + r.problemas).join('\n\n') : 'Todos los proyectos aprobados están consistentes ✓');
+    return rows;
+  };
+
   // Deduplicar compras: misma cot + producto + insumo + costoUnit + cantidad → conservar la mejor (pagada > no pagada)
   function deduplicarCompras() {
     const seen = {};
