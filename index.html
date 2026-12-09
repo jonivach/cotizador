@@ -2603,12 +2603,11 @@
             let i = oldProds.findIndex(op => norm(op.nombre) === norm(pa.nombre));
             let np = (i !== -1 && productosSnap[i]) ? productosSnap[i] : null;
             if(!np) np = productosSnap.find(sp => norm(sp.nombre) === norm(pa.nombre)) || null;
-            return np || pa;
+            // Conservar lo aprobado (precios, cantidades, totales); solo actualizar insumos/proveedores
+            return np ? { ...pa, insumos: np.insumos.map(ins => ({...ins})) } : pa;
           });
           entry.productosAprobados = nuevosAprob;
-          entry.totalAprobado = nuevosAprob.reduce((s,p) => s + (p.valorTotal||0), 0);
-          const costoAp = nuevosAprob.reduce((s,p) => s + ((p.costoUnitario||0)*(p.cantidad||1)), 0);
-          entry.gananciaAprobada = entry.totalAprobado - costoAp;
+          // totalAprobado y gananciaAprobada NO se tocan: quedan como se aprobaron
           syncCompras = true;
         }
         cotizaciones[idx] = entry;
