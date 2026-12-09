@@ -2590,17 +2590,56 @@
       pagos: (currentEditId ? (cotizaciones.find(c=>c.id===currentEditId)||{}).pagos || [] : [])
     };
 
+    let syncCompras = false;
     if(currentEditId){
       const idx = cotizaciones.findIndex(c => c.id === currentEditId);
-      if(idx !== -1) cotizaciones[idx] = entry;
+      if(idx !== -1){
+        const old = cotizaciones[idx];
+        // Si ya estaba aprobada, sincronizar productosAprobados con los productos editados
+        if(old.estado === 'aprobada' && (old.productosAprobados||[]).length){
+          const norm = s => (s||'').trim().toLowerCase();
+          const oldProds = old.productos || [];
+          const nuevosAprob = old.productosAprobados.map(pa => {
+            let i = oldProds.findIndex(op => norm(op.nombre) === norm(pa.nombre));
+            let np = (i !== -1 && productosSnap[i]) ? productosSnap[i] : null;
+            if(!np) np = productosSnap.find(sp => norm(sp.nombre) === norm(pa.nombre)) || null;
+            return np || pa;
+          });
+          entry.productosAprobados = nuevosAprob;
+          entry.totalAprobado = nuevosAprob.reduce((s,p) => s + (p.valorTotal||0), 0);
+          const costoAp = nuevosAprob.reduce((s,p) => s + ((p.costoUnitario||0)*(p.cantidad||1)), 0);
+          entry.gananciaAprobada = entry.totalAprobado - costoAp;
+          syncCompras = true;
+        }
+        cotizaciones[idx] = entry;
+      }
       else cotizaciones.push(entry);
     } else {
       cotizaciones.push(entry);
+    }
+    if(syncCompras){
+      // Reemplazar compras NO pagadas de esta cotización; conservar las pagadas
+      compras = compras.filter(x => x.cotizacionId !== entry.id || x.pagado);
+      const fechaAprob = entry.fechaAprobacion || new Date().toISOString();
+      const clienteLabel = [entry.agencia, entry.empresa].filter(Boolean).join(' · ') || entry.marca || '—';
+      entry.productosAprobados.forEach(p => {
+        (p.insumos||[]).filter(ins => (ins.costoUnit||0) > 0 && (ins.nombre||'').trim()).forEach(ins => {
+          const dup = compras.some(x => x.cotizacionId === entry.id && x.pagado && x.productoNombre === (p.nombre||'—') && x.insumoNombre === (ins.nombre||'—') && x.costoUnit === (ins.costoUnit||0) && x.cantidad === (ins.cantidad||1));
+          if(dup) return;
+          compras.push({ id: uid(), cotizacionId: entry.id, cotizacionNum: entry.num||'—', cotizacionCliente: clienteLabel, productoNombre: p.nombre||'—', insumoNombre: ins.nombre||'—', proveedor: ins.proveedor||ins.link||'—', cantidad: ins.cantidad||1, costoUnit: ins.costoUnit||0, total: (ins.costoUnit||0)*(ins.cantidad||1), fechaAprobacion: fechaAprob, pagado: false, fechaPago: null });
+        });
+      });
+      saveCompras();
     }
     currentEditId = entry.id;
     hasUnsavedChanges = false;
     showToast('Cotización guardada ✓');
     saveCotizaciones(cotizaciones);
+    if(syncCompras){
+      try{ renderProveedores(); }catch(e){}
+      try{ renderAprobados(); }catch(e){}
+      try{ renderContable(); }catch(e){}
+    }
   });
 
   // ======================================================
