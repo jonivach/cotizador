@@ -237,6 +237,9 @@
   .hist-item:last-child{border-bottom:none;}
   .hist-item.hist-done .hist-brand,.hist-item.hist-done .hist-date{color:var(--ink-soft);}
   .hist-item.hist-past:not(.hist-done) .hist-date{color:#C0392B;}
+  .hist-item.hist-past:not(.hist-done){border-left:3px solid #C0392B;background:rgba(192,57,43,0.06);}
+  .cal-cell.cal-overdue{background:rgba(220,53,69,0.10);border-color:rgba(220,53,69,0.5);}
+  .cal-cell.cal-overdue .cal-cell-brand{color:#C0392B;font-weight:700;}
   .hist-emoji{font-size:16px;flex-shrink:0;width:22px;text-align:center;}
   .hist-info{flex:1;min-width:0;}
   .hist-brand{font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -1301,6 +1304,12 @@
         <div class="ov-section-label">Proveedores pendientes</div>
         <div class="ov-card" id="ovProveedores"><div class="ov-empty">Sin pagos pendientes</div></div>
       </div>
+    </div>
+
+    <!-- Cobros pendientes por cliente -->
+    <div style="margin-top:24px;">
+      <div class="ov-section-label">Cobros pendientes por cliente</div>
+      <div class="ov-card" id="ovCobros"><div class="ov-empty">Sin cobros pendientes</div></div>
     </div>
 
     <!-- ===== INFORMES ===== -->
@@ -2702,7 +2711,7 @@
     }
     currentEditId = entry.id;
     hasUnsavedChanges = false;
-    showToast('Cotización guardada ✓');
+    showToast(syncCompras ? 'Cotización guardada ✓ — se actualizaron proveedores, compras y gastos del proyecto aprobado' : 'Cotización guardada ✓');
     saveCotizaciones(cotizaciones);
     if(syncCompras){
       try{ renderProveedores(); }catch(e){}
@@ -3836,6 +3845,38 @@
         </div>`;
       }).join('');
     }
+
+    // ---- COBROS PENDIENTES POR CLIENTE ----
+    try{
+      const cobEl = document.getElementById('ovCobros');
+      if(cobEl){
+        const hoyMs = new Date(new Date().toISOString().slice(0,10)).getTime();
+        const porCliente = {};
+        aprobadas.forEach(c => {
+          const tot = c.totalAprobado ?? c.total ?? 0;
+          (c.pagos||[]).filter(p => !p.cobrado && (p.porcentaje||0) > 0).forEach(p => {
+            const nombre = c.agencia || c.empresa || c.marca || 'Sin nombre';
+            const g = porCliente[nombre] || (porCliente[nombre] = { monto:0, atraso:0, cots:new Set() });
+            g.monto += tot * (p.porcentaje||0) / 100;
+            g.cots.add(c.num||'—');
+            if(p.fecha){
+              const dias = Math.round((hoyMs - new Date(p.fecha).getTime()) / 86400000);
+              if(dias > g.atraso) g.atraso = dias;
+            }
+          });
+        });
+        const filas = Object.entries(porCliente).sort((a,b)=>b[1].monto-a[1].monto);
+        if(!filas.length){
+          cobEl.innerHTML = '<div class="ov-empty">Sin cobros pendientes</div>';
+        } else {
+          const totalPend = filas.reduce((s,[,g])=>s+g.monto,0);
+          cobEl.innerHTML = filas.map(([nombre,g]) => `<div class="ov-prov-row">
+            <div><div class="ov-prov-name">${escHtml(nombre)}</div><div class="ov-prov-items">${[...g.cots].join(', ')}${g.atraso>0?` · <span style="color:var(--bad);font-weight:700;">${g.atraso} día${g.atraso!==1?'s':''} de atraso</span>`:''}</div></div>
+            <div class="ov-prov-amt">${fmtPesos(g.monto)}</div>
+          </div>`).join('') + `<div class="ov-prov-row" style="background:var(--paper-dim,#F5F5F5);"><div class="ov-prov-name">Total pendiente</div><div class="ov-prov-amt">${fmtPesos(totalPend)}</div></div>`;
+        }
+      }
+    }catch(e){ console.warn('ovCobros error:', e); }
   }
 
   function fmtPesos(n){
@@ -4802,7 +4843,8 @@
       const evs=byDay[ds]||[];
       const brands=[...new Set(evs.map(ev=>ev.label))];
       const emojis=evs.map(ev=>evEmoji(ev.type)).join('');
-      h+=`<div class="cal-cell${ds===today?' cal-today':''}${ds===selectedDay?' cal-selected':''}" data-date="${ds}">
+      const vencido = ds < today && evs.some(ev => ev.type==='entrega' || ev.type==='pago');
+      h+=`<div class="cal-cell${ds===today?' cal-today':''}${ds===selectedDay?' cal-selected':''}${vencido?' cal-overdue':''}" data-date="${ds}"${vencido?' title="Pendiente vencido"':''}>
         <span class="cal-day-num">${d}</span>
         ${evs.length?`<div class="cal-cell-emojis">${emojis}</div><div class="cal-cell-brand">${escHtml(brands.join(', '))}</div>`:''}
       </div>`;
