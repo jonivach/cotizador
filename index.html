@@ -1453,6 +1453,7 @@
       <div><h2>Calendario</h2><div class="sub">Entregas y pagos de proyectos aprobados.</div></div>
       <div style="display:flex;align-items:center;gap:8px;">
         <button class="mini-btn" id="gcalSyncAllBtn" type="button" title="Sincronizar todos los proyectos con Google Calendar" style="display:none;">🔄 Sincronizar todo</button>
+        <button id="calPendBtn" type="button" onclick="toggleCalPendientes()" style="padding:5px 14px;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-family:inherit;background:var(--paper);color:var(--ink-soft);transition:.15s;">Pendientes</button>
         <div id="calViewToggle" style="display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;">
           <button id="calViewCalBtn" onclick="setCalView('calendar')" style="padding:5px 14px;font-size:12px;font-weight:600;border:none;cursor:pointer;font-family:inherit;background:var(--cyan);color:#fff;transition:.15s;">Calendario</button>
           <button id="calViewListBtn" onclick="setCalView('list')" style="padding:5px 14px;font-size:12px;font-weight:600;border:none;cursor:pointer;font-family:inherit;background:var(--paper);color:var(--ink-soft);transition:.15s;">Lista</button>
@@ -1479,6 +1480,7 @@
   <div class="page">
     <div class="page-head">
       <div><h2>Contable</h2><div class="sub">Registro real de ingresos y gastos por proyecto aprobado.</div></div>
+      <button class="cont-sync-btn" onclick="sincronizarTodas()">↺ Sincronizar con cotización</button>
     </div>
     <div class="cont-month-bar">
       <button class="cal-nav-btn" id="contPrevMonth">&#8592;</button>
@@ -2498,6 +2500,52 @@
     showToast(`✓ Compras regeneradas desde ${aprobadas.length} proyectos`);
   }
   window.regenerarCompras = regenerarCompras;
+
+  // Sincronizar TODAS las cotizaciones aprobadas (insumos, proveedores, gastos y compras)
+  window.sincronizarTodas = function(){
+    const aprobadas = cotizaciones.filter(c => c.estado === 'aprobada');
+    if(!aprobadas.length){ showToast('No hay proyectos aprobados'); return; }
+    if(!confirm(`¿Sincronizar ${aprobadas.length} proyectos con sus cotizaciones?\n\nSe van a reemplazar los gastos reales cargados y las compras no pagadas con los insumos de cada cotización. Los precios aprobados y las compras ya pagadas no se tocan.`)) return;
+    const norm = s => (s||'').trim().toLowerCase();
+    let cambiados = 0;
+    aprobadas.forEach(c => {
+      const idx = cotizaciones.findIndex(x => x.id === c.id);
+      if(idx === -1) return;
+      const aprob = c.productosAprobados || [];
+      // Tomar insumos actuales de la cotización, conservando precios aprobados
+      const prods = aprob.length
+        ? aprob.map(pa => {
+            const cur = (c.productos||[]).find(p => norm(p.nombre) === norm(pa.nombre));
+            return cur ? { ...pa, insumos: (cur.insumos||[]).map(i => ({...i})) } : pa;
+          })
+        : (c.productos || []);
+      if(aprob.length) cotizaciones[idx].productosAprobados = prods;
+      // Gastos reales
+      cotizaciones[idx].gastosReales = prods.map(p => ({
+        productoNombre: p.nombre || 'Producto',
+        items: (p.insumos||[]).filter(i => (i.costoUnit||0) > 0 && (i.nombre||'').trim())
+          .map(i => ({ id: uid(), nombre: i.nombre, monto: Math.round((i.costoUnit||0) * (i.cantidad||1)) }))
+      }));
+      // Compras no pagadas
+      compras = compras.filter(x => x.cotizacionId !== c.id || x.pagado);
+      const fechaAprob = c.fechaAprobacion || new Date().toISOString();
+      const clienteLabel = [c.agencia, c.empresa].filter(Boolean).join(' · ') || c.marca || '—';
+      prods.forEach(p => {
+        (p.insumos||[]).filter(i => (i.costoUnit||0) > 0 && (i.nombre||'').trim()).forEach(ins => {
+          const dup = compras.some(x => x.cotizacionId === c.id && x.pagado && x.productoNombre === (p.nombre||'—') && x.insumoNombre === (ins.nombre||'—') && x.costoUnit === (ins.costoUnit||0) && x.cantidad === (ins.cantidad||1));
+          if(dup) return;
+          compras.push({ id: uid(), cotizacionId: c.id, cotizacionNum: c.num||'—', cotizacionCliente: clienteLabel, productoNombre: p.nombre||'—', insumoNombre: ins.nombre||'—', proveedor: ins.proveedor||ins.link||'—', cantidad: ins.cantidad||1, costoUnit: ins.costoUnit||0, total: (ins.costoUnit||0)*(ins.cantidad||1), fechaAprobacion: fechaAprob, pagado: false, fechaPago: null });
+        });
+      });
+      cambiados++;
+    });
+    saveCotizaciones(cotizaciones);
+    saveCompras();
+    try{ renderContable(); }catch(e){}
+    try{ renderProveedores(); }catch(e){}
+    try{ renderAprobados(); }catch(e){}
+    showToast(`↺ ${cambiados} proyectos sincronizados con sus cotizaciones`);
+  };
 
   // Revisión de solo lectura: detecta proyectos aprobados con datos inconsistentes
   window.revisarAprobados = function(){
@@ -4696,6 +4744,13 @@
     if(listBtn) { listBtn.style.background = mode==='list' ? 'var(--cyan)' : 'var(--paper)'; listBtn.style.color = mode==='list' ? '#fff' : 'var(--ink-soft)'; }
   }
   window.setCalView = setCalView;
+  var calOnlyPending = false;
+  window.toggleCalPendientes = function(){
+    calOnlyPending = !calOnlyPending;
+    var b = $('calPendBtn');
+    if(b){ b.style.background = calOnlyPending ? 'var(--cyan)' : 'var(--paper)'; b.style.color = calOnlyPending ? '#fff' : 'var(--ink-soft)'; }
+    renderCalendario();
+  };
   const MONTH_NAMES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
   function getCalEvents(){
@@ -4717,7 +4772,7 @@
         });
       });
     });
-    return evs;
+    return calOnlyPending ? evs.filter(ev => ev.type === 'entrega' || ev.type === 'pago') : evs;
   }
 
   function getEventsByDay(){
@@ -4799,7 +4854,16 @@
     const wrap = $('calProjects');
     if(!wrap) return;
 
-    const todas = cotizaciones.filter(c=>c.estado==='aprobada').slice().sort((a,b) => { const d=(b.fechaAprobacion||'').localeCompare(a.fechaAprobacion||''); return d!==0?d:(b.num||'').localeCompare(a.num||''); });
+    let todas = cotizaciones.filter(c=>c.estado==='aprobada').slice().sort((a,b) => { const d=(b.fechaAprobacion||'').localeCompare(a.fechaAprobacion||''); return d!==0?d:(b.num||'').localeCompare(a.num||''); });
+    if(calOnlyPending){
+      todas = todas.filter(c => {
+        const ent = (c.entregas||[]).filter(e=>e.fecha);
+        const pag = (c.pagos||[]).filter(p=>(p.porcentaje||0)>0||p.cobrado);
+        const entregado = ent.some(e=>e.entregado);
+        const todoCobrado = pag.length>0 && pag.every(p=>p.cobrado);
+        return !(entregado && todoCobrado);
+      });
+    }
     if(!todas.length){ wrap.innerHTML=''; return; }
 
     function estadoVisual(c){
