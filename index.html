@@ -2532,6 +2532,12 @@
     alert(`Agencias ${year} (${filas.length}):\n\n${txt}\n\n(Los nombres se copiaron al portapapeles)`);
   };
 
+  // ¿Ya hay una compra PAGADA de este insumo (mismo proyecto, producto e insumo)? Evita duplicar al regenerar
+  function compraPagadaCubre(cotId, prodNombre, insNombre){
+    const n = s => (s||'').trim().toLowerCase();
+    return compras.some(x => x.cotizacionId === cotId && x.pagado && n(x.productoNombre) === n(prodNombre) && n(x.insumoNombre) === n(insNombre));
+  }
+
   // Sincronizar TODAS las cotizaciones aprobadas (insumos, proveedores, gastos y compras)
   window.sincronizarTodas = function(){
     const aprobadas = cotizaciones.filter(c => c.estado === 'aprobada');
@@ -2563,7 +2569,7 @@
       const clienteLabel = [c.agencia, c.empresa].filter(Boolean).join(' · ') || c.marca || '—';
       prods.forEach(p => {
         (p.insumos||[]).filter(i => (i.costoUnit||0) > 0 && (i.nombre||'').trim()).forEach(ins => {
-          const dup = compras.some(x => x.cotizacionId === c.id && x.pagado && x.productoNombre === (p.nombre||'—') && x.insumoNombre === (ins.nombre||'—') && x.costoUnit === (ins.costoUnit||0) && x.cantidad === (ins.cantidad||1));
+          const dup = compraPagadaCubre(c.id, p.nombre, ins.nombre);
           if(dup) return;
           compras.push({ id: uid(), cotizacionId: c.id, cotizacionNum: c.num||'—', cotizacionCliente: clienteLabel, productoNombre: p.nombre||'—', insumoNombre: ins.nombre||'—', proveedor: ins.proveedor||ins.link||'—', cantidad: ins.cantidad||1, costoUnit: ins.costoUnit||0, total: (ins.costoUnit||0)*(ins.cantidad||1), fechaAprobacion: fechaAprob, pagado: false, fechaPago: null });
         });
@@ -2724,7 +2730,7 @@
       const clienteLabel = [entry.agencia, entry.empresa].filter(Boolean).join(' · ') || entry.marca || '—';
       entry.productosAprobados.forEach(p => {
         (p.insumos||[]).filter(ins => (ins.costoUnit||0) > 0 && (ins.nombre||'').trim()).forEach(ins => {
-          const dup = compras.some(x => x.cotizacionId === entry.id && x.pagado && x.productoNombre === (p.nombre||'—') && x.insumoNombre === (ins.nombre||'—') && x.costoUnit === (ins.costoUnit||0) && x.cantidad === (ins.cantidad||1));
+          const dup = compraPagadaCubre(entry.id, p.nombre, ins.nombre);
           if(dup) return;
           compras.push({ id: uid(), cotizacionId: entry.id, cotizacionNum: entry.num||'—', cotizacionCliente: clienteLabel, productoNombre: p.nombre||'—', insumoNombre: ins.nombre||'—', proveedor: ins.proveedor||ins.link||'—', cantidad: ins.cantidad||1, costoUnit: ins.costoUnit||0, total: (ins.costoUnit||0)*(ins.cantidad||1), fechaAprobacion: fechaAprob, pagado: false, fechaPago: null });
         });
