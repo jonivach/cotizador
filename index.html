@@ -1489,7 +1489,10 @@
   <div class="page">
     <div class="page-head">
       <div><h2>Contable</h2><div class="sub">Registro real de ingresos y gastos por proyecto aprobado.</div></div>
-      <button class="cont-sync-btn" onclick="sincronizarTodas()">↺ Sincronizar con cotización</button>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="cont-sync-btn" style="margin-top:0;" onclick="agenciasDelAnio()">Agencias del año</button>
+        <button class="cont-sync-btn" style="margin-top:0;" onclick="sincronizarTodas()">↺ Sincronizar con cotización</button>
+      </div>
     </div>
     <div class="cont-month-bar">
       <button class="cal-nav-btn" id="contPrevMonth">&#8592;</button>
@@ -2509,6 +2512,25 @@
     showToast(`✓ Compras regeneradas desde ${aprobadas.length} proyectos`);
   }
   window.regenerarCompras = regenerarCompras;
+
+  // Lista de agencias con las que se trabajó en el año (proyectos aprobados)
+  window.agenciasDelAnio = function(year){
+    year = year || new Date().getFullYear();
+    const map = {};
+    cotizaciones.filter(c => c.estado === 'aprobada').forEach(c => {
+      const y = parseInt((c.fechaAprobacion || c.fecha || '').slice(0,4));
+      if(y !== year) return;
+      const nombre = (c.agencia || '').trim() || '(Sin agencia)';
+      const g = map[nombre] || (map[nombre] = { proyectos:0, monto:0 });
+      g.proyectos++;
+      g.monto += (c.totalAprobado ?? c.total ?? 0);
+    });
+    const filas = Object.entries(map).sort((a,b) => b[1].monto - a[1].monto);
+    if(!filas.length){ alert('No hay proyectos aprobados en ' + year); return; }
+    const txt = filas.map(([n,g]) => `${n} — ${g.proyectos} proyecto${g.proyectos!==1?'s':''} · $${Math.round(g.monto).toLocaleString('es-AR')}`).join('\n');
+    try{ navigator.clipboard.writeText(filas.map(([n]) => n).join('\n')); }catch(e){}
+    alert(`Agencias ${year} (${filas.length}):\n\n${txt}\n\n(Los nombres se copiaron al portapapeles)`);
+  };
 
   // Sincronizar TODAS las cotizaciones aprobadas (insumos, proveedores, gastos y compras)
   window.sincronizarTodas = function(){
